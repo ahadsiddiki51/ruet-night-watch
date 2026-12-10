@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createApp } from "../src/server.js";
+import { Bank } from "../src/bank.js";
 import { createDecider } from "../src/sessions.js";
 import { compare } from "../src/rules.js";
 import { compileRule } from "../src/compiler.js";
@@ -238,6 +239,26 @@ test("a held internal transfer credits the receiver exactly once on LEGIT", asyn
   await decide(event("internal", 4, "ANALYST_VERDICT", { ref_seq: 2, verdict: "LEGIT" }));
   await decide(event("internal", 5, "ANALYST_VERDICT", { ref_seq: 2, verdict: "LEGIT" }));
   assert.equal((await decide(receiver(6, 50))).body.balance_after, 10);
+});
+
+test("a restored ledger resolves a prior hold and retains the hour's capacity", async () => {
+  const id = "snapshot";
+  const initial = start(id, { rules: { ...defaultRules, default: { decision: "HOLD", reason: "MULE_ACTIVITY" } } });
+  const bank = new Bank(initial.config, compileRule);
+  await bank.process(initial);
+  const move = transfer(id, 2, {
+    rail: "INTERNAL", counterparty: { ...practiceTransfer.counterparty, account_id: "A-114" },
+  });
+  assert.equal((await bank.process(move)).body.balance_after, 60);
+
+  const restored = Bank.restore(JSON.parse(JSON.stringify(bank.snapshot())), compileRule);
+  const verdict = { ref_seq: 2, verdict: "LEGIT" };
+  await restored.process(event(id, 3, "ANALYST_VERDICT", verdict));
+  await restored.process(event(id, 4, "ANALYST_VERDICT", verdict));
+  assert.equal(restored.balances.get("A-114"), 60);
+  const next = await restored.process(transfer(id, 5));
+  assert.deepEqual(next.body.reason_codes, ["HOLD_CAPACITY_EXCEEDED"]);
+  assert.equal(next.body.balance_after, 20);
 });
 
 test("comparison operators preserve missing, strict types, substring normalization and large thresholds", () => {

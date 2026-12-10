@@ -31,6 +31,28 @@ export class Bank {
     this.ruleset = { default: config.rules.default, rules: [], keys: new Set() };
   }
 
+  snapshot() {
+    return {
+      balances: [...this.balances], capacity: this.capacity,
+      ruleset: { ...this.ruleset, keys: [...this.ruleset.keys] },
+      history: this.history, fraudPayees: [...this.fraudPayees], frozen: [...this.frozen],
+      openHolds: [...this.openHolds.keys()], hourlyHolds: [...this.hourlyHolds],
+    };
+  }
+
+  static restore(state, compiler) {
+    const bank = new Bank({ accounts: [], hold_capacity_per_hour: state.capacity, rules: state.ruleset }, compiler);
+    bank.balances = new Map(state.balances);
+    bank.ruleset = { ...state.ruleset, keys: new Set(state.ruleset.keys) };
+    bank.history = state.history;
+    bank.events = new Map(state.history.map((event) => [event.seq, event]));
+    bank.fraudPayees = new Set(state.fraudPayees);
+    bank.frozen = new Set(state.frozen);
+    bank.openHolds = new Map(state.openHolds.map((seq) => [seq, bank.events.get(seq)]));
+    bank.hourlyHolds = new Map(state.hourlyHolds);
+    return bank;
+  }
+
   async process(event) {
     let response;
     if (event.type === "SESSION_START" || event.type === "RULES_UPDATE") {

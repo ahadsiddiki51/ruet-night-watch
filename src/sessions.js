@@ -3,7 +3,7 @@ import { Bank } from "./bank.js";
 import { error, isMoney, normalizeEvent, validate } from "./protocol.js";
 
 // JSON objects are unordered. Array order and actual field values still matter.
-function payloadKey(value) {
+export function payloadKey(value) {
   if (Array.isArray(value)) return "[" + value.map(payloadKey).join(",") + "]";
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   return "{" + Object.keys(value).sort()
