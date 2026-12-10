@@ -152,7 +152,6 @@ function parseCondition(text, quoted, cache) {
   if (!marker) {
     try {
       single = atom(expression, quoted);
-      if (single.fact !== "unknown" && !/[,;]\s+(?:and|or)\s+(?:both|either|the|it)\b/.test(expression)) return single;
     } catch {
       // The condition may have multiple children.
     }
@@ -166,6 +165,7 @@ function parseCondition(text, quoted, cache) {
     const left = parse(expression.slice(0, separator.index));
     if (!left) continue;
     const right = parse(rightText) ?? (any ? parse(`any one of these: ${rightText}`) : undefined);
+    if (single?.fact !== "unknown" && single && (left.fact === "unknown" || right?.fact === "unknown")) continue;
     if (left && right) return { [kind]: right[kind] && !/^(?:all |both |either |any )/.test(rightText) ? [left, ...right[kind]] : [left, right] };
   }
   return single;

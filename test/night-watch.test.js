@@ -55,6 +55,11 @@ test("spoken rule groups preserve precedence, exact literals, and missing checks
   assert.deepEqual(empty.when, { fact: "event.amount", op: "in", value: [] });
   const unknown = compileRule('If the bank’s risk score is missing or null, approve it with no fraud reason and keep checking the rest.');
   assert.deepEqual(unknown.when, { fact: "unknown", op: "is_missing", value: null });
+  const implicitGroup = compileRule('If the payment is a transfer and the merchant category is missing or null, approve it with no fraud reason and keep checking the rest.');
+  assert.deepEqual(implicitGroup.when, { all: [
+    { fact: "event.type", op: "eq", value: "TRANSFER" },
+    { fact: "event.merchant.category", op: "is_missing", value: null },
+  ] });
 });
 
 test("spoken feature descriptions distinguish scope, filters and current-event inclusion", () => {
