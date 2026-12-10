@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createApp } from "../src/server.js";
 import { createDecider } from "../src/sessions.js";
 import { compare } from "../src/rules.js";
+import { compileRule } from "../src/compiler.js";
 
 const practice = JSON.parse(await readFile(new URL("../problem_set/Night_Watch_Night_0.json", import.meta.url)));
 const practiceTransfer = practice.deliveries.find(({ event }) => event.type === "TRANSFER").event;
@@ -34,6 +35,49 @@ const transfer = (id, seq, fields = {}) => event(id, seq, "TRANSFER", {
 const ACK = { decision: "ACK", reason_codes: ["NONE"], matched_rules: [], actions: [] };
 const fakeAst = (decision, fact, op, value, freeze = false) => ({
   when: { fact, op, value }, then: { decision, reason: "ACCOUNT_TAKEOVER", freeze }, stop: false,
+});
+
+test("spoken rule groups preserve precedence, exact literals, and missing checks", () => {
+  const rule = compileRule('Hold it for the analysts as mule activity when both the transfer rail is one of these: NPSB or RTGS and either the memo contains any of these, ignoring case: "নগদ, Cash", "" or it is not the case that the payee bank is missing or null. Keep checking the rest.');
+  assert.deepEqual(rule, {
+    when: { all: [
+      { fact: "event.rail", op: "in", value: ["NPSB", "RTGS"] },
+      { any: [
+        { fact: "event.memo", op: "contains_any", value: ["নগদ, Cash", ""] },
+        { not: { fact: "event.counterparty.bank", op: "is_missing", value: null } },
+      ] },
+    ] },
+    then: { decision: "HOLD", reason: "MULE_ACTIVITY", freeze: false }, stop: false,
+  });
+  const typed = compileRule('If whether the payee is new equals the number 1, decline it as a social engineering scam and don’t check any further rules.');
+  assert.deepEqual(typed.when, { fact: "counterparty.is_new", op: "eq", value: 1 });
+  const empty = compileRule('If the amount is one of an empty list of values, which is never true, approve it with no fraud reason and keep checking the rest.');
+  assert.deepEqual(empty.when, { fact: "event.amount", op: "in", value: [] });
+  const unknown = compileRule('If the bank’s risk score is missing or null, approve it with no fraud reason and keep checking the rest.');
+  assert.deepEqual(unknown.when, { fact: "unknown", op: "is_missing", value: null });
+  const implicitGroup = compileRule('If the payment is a transfer and the merchant category is missing or null, approve it with no fraud reason and keep checking the rest.');
+  assert.deepEqual(implicitGroup.when, { all: [
+    { fact: "event.type", op: "eq", value: "TRANSFER" },
+    { fact: "event.merchant.category", op: "is_missing", value: null },
+  ] });
+});
+
+test("spoken feature descriptions distinguish scope, filters and current-event inclusion", () => {
+  const cases = [
+    ["the total amount of outgoing payments from this account in the 30 minutes before this event, including this payment", "f.out_sum_30m_inc"],
+    ["the total amount of outgoing payments from this account in the 30 minutes before this event", "f.out_sum_30m"],
+    ["the number of distinct sending accounts that made earlier transfers to the same payee in the 60 minutes before this event", "f.payers_60m"],
+    ["the number of distinct sending accounts that made earlier transfers to the same payee in the 60 minutes before this event, including this transfer", "f.senders_to_cp_60m"],
+    ["the number of failed logins on the same device in the 30 minutes before this event", "f.dev_fail_30m"],
+    ["the number of failed logins by this customer in the 30 minutes before this event", "f.failed_logins_30m"],
+    ["the maximum card payment on the same card in the 120 minutes before this event, including this payment", "f.card_max_120m"],
+    ["the number of card payments of 100 Taka or less on the same card in the 10 minutes before this event", "f.small_card_10m"],
+    ["the minutes since the customer saved this payee as a beneficiary", "counterparty.mins_since_beneficiary_add"],
+  ];
+  for (const [description, fact] of cases) {
+    const { when } = compileRule(`If ${description} is no more than 25, hold it for the analysts as card testing and keep checking the rest.`);
+    assert.deepEqual(when, { fact, op: "lte", value: 25 }, description);
+  }
 });
 
 test("HTTP handler matches every graded Night 0 field in wave delivery order", async () => {
@@ -136,21 +180,24 @@ test("an in-flight compilation waits within its session while another night proc
 });
 
 test("a failed compilation consumes its sequence and preserves the previous rules", async () => {
-  const decide = createDecider((text) => {
-    if (text === "unsupported") throw new Error("unsupported");
-    return fakeAst("HOLD", "event.amount", "gte", 40);
-  });
+  const decide = createDecider(compileRule);
   const badStart = start("bad-start", { rules: oneRule("unsupported") });
   const failure = { status: 422, body: { error: "COMPILATION_FAILED" } };
   assert.deepEqual(await decide(badStart), failure);
   assert.deepEqual(await decide(badStart), failure);
   assert.equal((await decide(transfer("bad-start", 2))).body.decision, "APPROVE");
 
-  await decide(start("bad-update", { rules: oneRule("hold") }));
+  const hold = "Hold it for the analysts as mule activity if the amount of this payment is 40 Taka or more. Keep checking the rest.";
+  assert.deepEqual(await decide(start("bad-update", { rules: oneRule(hold) })), { status: 200, body: ACK });
   const badUpdate = event("bad-update", 2, "RULES_UPDATE", { rules: oneRule("unsupported") });
   assert.deepEqual(await decide(badUpdate), failure);
   assert.deepEqual(await decide(badUpdate), failure);
-  assert.equal((await decide(transfer("bad-update", 3))).body.decision, "HOLD");
+  const actual = await decide(transfer("bad-update", 3));
+  assert.equal(actual.status, 200);
+  assert.equal(actual.body.decision, "HOLD");
+  assert.deepEqual(actual.body.reason_codes, ["MULE_ACTIVITY"]);
+  assert.deepEqual(actual.body.matched_rules, ["risk"]);
+  assert.equal(actual.body.balance_after, 60);
 });
 
 test("analyst release, sticky fraud knowledge, and hourly capacity", async () => {
@@ -200,6 +247,7 @@ test("comparison operators preserve missing, strict types, substring normalizati
   assert.equal(compare(1, "not_in", [true, "1"]), true);
   assert.equal(compare("", "is_missing", null), false);
   assert.equal(compare("Café", "contains_any", ["CAFE\u0301"]), true);
+  assert.equal(compare("Café", "contains_any", ["", 1]), false);
   assert.equal(compare(3_000_000_005, "gte", 3_000_000_000), true);
 });
 
