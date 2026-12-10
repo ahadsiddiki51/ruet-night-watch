@@ -16,9 +16,9 @@ The service accepts `GET /health` and `POST /decide`. It listens on `PORT` or de
 
 The tests replay the supplied Night 0 fixture through the HTTP request handler. To replay it against a running instance over the network, set `NIGHT_WATCH_TEST_URL` to that instance's base URL before running `npm test`. The test generates a fresh session ID for each replay.
 
-## Team handoff
+## API and rule language
 
-See the [Night Watch team master plan](MASTERPLAN.md) for ownership, the release schedule, and submission requirements. The [problem statement](problem_set/Night_Watch_Problem_Statement.pdf) describes the API and ledger. The [rule language](problem_set/Night_Watch_Rule_Language.pdf) defines the supported facts and compiled rule shape.
+The [problem statement](problem_set/Night_Watch_Problem_Statement.pdf) describes the API and ledger. The [rule language](problem_set/Night_Watch_Rule_Language.pdf) defines the supported facts and compiled rule shape.
 
 The built-in compiler covers the practice night and a limited set of spoken patterns. It returns a compilation failure for unsupported wording. The API can accept an injected compiler through `createApp({ compiler })`.
 
