@@ -40,7 +40,7 @@ Record the deployed commit from the host's deployment record and turn off automa
 
 ### Vercel
 
-The Vercel functions use shared Upstash Redis storage so separate instances see the same sequence queue, ledger, and response cache. Connect an Upstash Redis database to the Vercel project's Production environment. The functions read `KV_REST_API_URL` and `KV_REST_API_TOKEN` from the Marketplace integration, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from a separately managed database. Place the database in the same region as the functions. Sessions expire after seven days without a new event.
+Vercel loads the server exported by `src/server.js`. It uses shared Upstash Redis storage so separate instances see the same sequence queue, ledger, and response cache. Connect an Upstash Redis database in `iad1` to the Vercel project's Production environment. The server reads `KV_REST_API_URL` and `KV_REST_API_TOKEN` from the Marketplace integration, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from a separately managed database. Sessions expire after seven days without a new event.
 
 Deploy the verified commit with `vercel --prod`, then run the HTTPS checks above against the public production alias. `/health` checks Redis connectivity on Vercel.
 
