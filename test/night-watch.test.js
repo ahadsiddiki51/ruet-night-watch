@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createApp } from "../src/server.js";
 import { createDecider } from "../src/sessions.js";
 import { compare } from "../src/rules.js";
+import { readFact } from "../src/facts.js";
 
 const practice = JSON.parse(await readFile(new URL("../problem_set/Night_Watch_Night_0.json", import.meta.url)));
 const practiceTransfer = practice.deliveries.find(({ event }) => event.type === "TRANSFER").event;
@@ -193,6 +194,26 @@ test("a held internal transfer credits the receiver exactly once on LEGIT", asyn
   assert.equal((await decide(receiver(6, 50))).body.balance_after, 10);
 });
 
+test("FRAUD verdicts flag payees even after an approved transfer", async () => {
+  const decide = createDecider((text) => text === "approve"
+    ? fakeAst("APPROVE", "event.amount", "gte", 1)
+    : fakeAst("DECLINE", "counterparty.confirmed_fraud", "eq", true));
+  await decide(start("approved-fraud", { rules: oneRule("approve") }));
+  assert.equal((await decide(transfer("approved-fraud", 2, { amount: 10 }))).body.balance_after, 90);
+  assert.deepEqual((await decide(event("approved-fraud", 3, "ANALYST_VERDICT", {
+    ref_seq: 2, verdict: "FRAUD",
+  }))).body, ACK);
+  await decide(event("approved-fraud", 4, "RULES_UPDATE", { rules: oneRule("decline confirmed payee") }));
+  const declined = (await decide(transfer("approved-fraud", 5, { amount: 10 }))).body;
+  assert.equal(declined.decision, "DECLINE");
+  assert.deepEqual(declined.facts, { "counterparty.confirmed_fraud": true });
+  assert.equal(declined.balance_after, 90);
+  assert.deepEqual((await decide(event("approved-fraud", 6, "ANALYST_VERDICT", {
+    ref_seq: 2, verdict: "FRAUD",
+  }))).body, ACK);
+  assert.equal((await decide(transfer("approved-fraud", 7, { amount: 10 }))).body.balance_after, 90);
+});
+
 test("comparison operators preserve missing, strict types, substring normalization and large thresholds", () => {
   assert.equal(compare(undefined, "neq", "x"), false);
   assert.equal(compare(null, "not_in", []), false);
@@ -226,4 +247,35 @@ test("history includes rejected attempts and exact window boundaries after a rul
   const response = await decide(transfer("history", 4, { ts: edge, received_at: edge }));
   assert.equal(response.body.decision, "HOLD");
   assert.deepEqual(response.body.facts, { "f.out_count_10m": 1 });
+});
+
+test("feature windows include both edges and follow each feature's current-event rule", () => {
+  const history = [
+    {
+      type: "TRANSFER", ts: "2026-12-10T22:29:59+06:00", account_id: "A-113", amount: 100,
+      customer: { id: "C-114" }, counterparty: { account_id: "X-1", first_seen: null },
+    },
+    {
+      type: "TRANSFER", ts: "2026-12-10T23:50:00+06:00", account_id: "A-113", amount: 20,
+      customer: { id: "C-113" }, counterparty: { account_id: "X-1", first_seen: null },
+    },
+    {
+      type: "TRANSFER", ts: "2026-12-10T23:55:00+06:00", account_id: "A-114", amount: 30,
+      customer: { id: "C-114" }, counterparty: { account_id: "X-1", first_seen: null },
+    },
+  ];
+  const current = {
+    type: "TRANSFER", ts: "2026-12-11T00:00:00+06:00", account_id: "A-113", amount: 7,
+    customer: { id: "C-113" }, counterparty: { account_id: "X-1", first_seen: null },
+  };
+  const bank = { history };
+
+  assert.equal(readFact("f.out_count_10m", current, bank), 1);
+  assert.equal(readFact("f.out_sum_30m", current, bank), 20);
+  assert.equal(readFact("f.out_sum_30m_inc", current, bank), 27);
+  assert.equal(readFact("f.out_new_sum_90m", current, bank), 20);
+  assert.equal(readFact("f.tr_max_60m", current, bank), 20);
+  assert.equal(readFact("f.payers_60m", current, bank), 2);
+  assert.equal(readFact("f.senders_15m", current, bank), 2);
+  assert.equal(readFact("f.out_count_10m", { ...current, account_id: undefined }, bank), undefined);
 });
