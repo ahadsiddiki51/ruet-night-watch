@@ -3,11 +3,19 @@ import { Bank } from "./bank.js";
 import { error, isMoney, normalizeEvent, validate } from "./protocol.js";
 
 // JSON objects are unordered. Array order and actual field values still matter.
-function payloadKey(value) {
+export function payloadKey(value) {
   if (Array.isArray(value)) return "[" + value.map(payloadKey).join(",") + "]";
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   return "{" + Object.keys(value).sort()
     .map((key) => JSON.stringify(key) + ":" + payloadKey(value[key])).join(",") + "}";
+}
+
+export function hasUnknownAccount(event, balances) {
+  return isMoney(event.type) && (
+    !balances.has(event.account_id)
+    || (event.type === "TRANSFER" && event.rail === "INTERNAL"
+      && !balances.has(event.counterparty.account_id))
+  );
 }
 
 class Night {
@@ -29,11 +37,7 @@ class Night {
       return existing.key === key ? existing.response : error(409, "PAYLOAD_MISMATCH");
     }
     if (event.seq < this.next) return error(409, "STALE_SEQ");
-    if (isMoney(event.type) && (
-      !this.bank.balances.has(event.account_id)
-      || (event.type === "TRANSFER" && event.rail === "INTERNAL"
-        && !this.bank.balances.has(event.counterparty.account_id))
-    )) return error(400, "UNKNOWN_ACCOUNT");
+    if (hasUnknownAccount(event, this.bank.balances)) return error(400, "UNKNOWN_ACCOUNT");
 
     const entry = { event: normalizeEvent(event), key, arrival: performance.now() };
     entry.response = new Promise((resolve, reject) => {

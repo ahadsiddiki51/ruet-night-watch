@@ -19,7 +19,9 @@ The service accepts `GET /health` and `POST /decide`. It listens on `0.0.0.0` at
 
 ## Deploy and verify
 
-Deploy the selected Git commit as a Node.js web service on a host that supplies a public HTTPS URL. Use `npm ci && npm test` as the build command, `npm start` as the start command, and `/health` as the health check. Run one instance without idle shutdown. Session state and response caches are held in memory and a process restart clears them.
+Deploy the selected Git commit as a Node.js web service on a host that supplies a public HTTPS URL. For a standalone Node process, use `npm ci && npm test` as the build command, `npm start` as the start command, and `/health` as the health check. Run one instance because a process restart clears its in-memory sessions.
+
+On Vercel, deploy the included Node function with an Upstash Redis database in the same region. Connect its production REST credentials as `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (the marketplace aliases `KV_REST_API_URL` and `KV_REST_API_TOKEN` also work). Redis shares the ledger, sequence queue, and cached responses across function instances. Each session expires seven days after its last write.
 
 Run `npm run verify:release` to start an ephemeral local server and exercise `/health`, a 30-request burst, gap expiry, session isolation, retries, invalid requests, and a live ruleset update over HTTP. The verifier reports its longest request against the eight-second limit.
 
@@ -48,4 +50,4 @@ Rules run in priority order with a code-point ID tiebreaker. When several rules 
 
 ## Stack and AI disclosure
 
-The service uses Node.js, its HTTP server and test runner, and in-memory session and ledger state. OpenAI Codex assisted with specification review, planning, implementation, and tests. Rule compilation runs locally and requires no model API or credentials.
+The service uses Node.js and its HTTP server and test runner. The standalone server stores sessions in memory, and the Vercel function uses Upstash Redis. OpenAI Codex assisted with specification review, planning, implementation, and tests. Rule compilation runs locally and requires no model API or credentials.

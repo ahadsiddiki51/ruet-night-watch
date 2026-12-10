@@ -1,0 +1,9 @@
+{
+  "framework": null,
+  "regions": ["iad1"],
+  "git": { "deploymentEnabled": false },
+  "rewrites": [
+    { "source": "/health", "destination": "/api/index?nightWatchRoute=health" },
+    { "source": "/decide", "destination": "/api/index?nightWatchRoute=decide" }
+  ]
+}

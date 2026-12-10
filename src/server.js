@@ -9,8 +9,7 @@ function reply(response, { status, body }) {
   response.end(JSON.stringify(body));
 }
 
-export function createApp({ compiler = compileRule } = {}) {
-  const decide = createDecider(compiler);
+export function createApp({ compiler = compileRule, decide = createDecider(compiler) } = {}) {
   return createServer(async (request, response) => {
     const path = request.url.split("?", 1)[0];
     if (request.method === "GET" && path === "/health") {
