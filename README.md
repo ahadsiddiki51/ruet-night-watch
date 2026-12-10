@@ -21,15 +21,19 @@ The service accepts `GET /health` and `POST /decide`. It listens on `0.0.0.0` at
 
 Deploy the selected Git commit as a Node.js web service on a host that supplies a public HTTPS URL. Use `npm ci && npm test` as the build command, `npm start` as the start command, and `/health` as the health check. Run one instance without idle shutdown. Session state and response caches are held in memory and a process restart clears them.
 
-With the host running, replay Night 0 over HTTPS using a fresh session ID. The remaining regression tests still run locally.
+Run `npm run verify:release` to start an ephemeral local server and exercise `/health`, a 30-request burst, gap expiry, session isolation, retries, invalid requests, and a live ruleset update over HTTP. The verifier reports its longest request against the eight-second limit.
+
+With the host running, replay Night 0 and run the release verifier over HTTPS. Both use fresh session IDs. The remaining regression tests still run locally.
 
 ```sh
 NIGHT_WATCH_TEST_URL=https://your-host.example npm test
+NIGHT_WATCH_TEST_URL=https://your-host.example npm run verify:release
 ```
 
 ```powershell
 $env:NIGHT_WATCH_TEST_URL = 'https://your-host.example'
 npm.cmd test
+npm.cmd run verify:release
 ```
 
 Record the deployed commit from the host's deployment record and turn off automatic deploys before submission. Keep that version online through 14 December 2026 at 10:00 PM Bangladesh time.
