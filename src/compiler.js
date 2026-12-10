@@ -29,7 +29,7 @@ const enums = new Map(Object.entries({
     "card payment": "CARD_TXN", "card transaction": "CARD_TXN", "bill payment": "BILL_PAY", "salary credit": "SALARY_CREDIT",
     "incoming remittance": "REMITTANCE_IN", "analyst verdict": "ANALYST_VERDICT" },
   "event.rail": { npsb: "NPSB", beftn: "BEFTN", rtgs: "RTGS", internal: "INTERNAL", "internal transfer": "INTERNAL", "within this bank": "INTERNAL" },
-  "event.customer.segment": { student: "STUDENT", salaried: "SALARIED", business: "BUSINESS", elderly: "ELDERLY",
+  "event.customer.segment": { student: "STUDENT", students: "STUDENT", salaried: "SALARIED", business: "BUSINESS", elderly: "ELDERLY",
     "expat family": "EXPAT_FAMILY", "expatriate family": "EXPAT_FAMILY", general: "GENERAL" },
   "event.customer.age_band": { "18-25": "18-25", "18 to 25": "18-25", "26-35": "26-35", "26 to 35": "26-35",
     "36-45": "36-45", "36 to 45": "36-45", "46-59": "46-59", "46 to 59": "46-59", "60+": "60+", "60 or more": "60+" },
@@ -51,7 +51,7 @@ function scalar(text, fact, quoted) {
 }
 
 function list(text, fact, quoted) {
-  const phrase = text.replace(/^(?:these|the following|the values)\s*:\s*|^:\s*/, "")
+  const phrase = text.replace(/^(?:(?:these|the following)(?: values| words| strings)?|the values)\s*:\s*|^:\s*/, "")
     .replace(/^\[|\]$/g, "");
   if (/^(?:(?:an? |the )?empty (?:list|set)|no (?:values|words|strings))\b/.test(phrase)) return [];
   return phrase.split(/\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+(?!more\b)/)
@@ -95,8 +95,10 @@ function describedComparison(text, quoted) {
 }
 
 function atom(text, quoted) {
-  let match = /^(?:the customer's (?:latest )?sim (?:swap was|was swapped)|their sim was swapped) (at least |no more than |more than |less than )?(-?\d+) minutes ago( or more| or less)?$/.exec(text);
-  if (match) return numberLeaf("f.mins_since_sim_swap", (match[1] ?? "") + match[2] + (match[3] ?? ""));
+  let match = /^(.+?) (?:was|happened|occurred|took place) ((?:(?:at least|no more than|more than|less than) )?-?\d+) minutes? ago( or more| or less)?$/.exec(text);
+  if (match) return numberLeaf(resolveFact(`minutes since ${match[1]}`), match[2] + (match[3] ?? ""));
+  match = /^((?:the customer's |their )?sim(?: card)?) was (swapped|replaced) ((?:(?:at least|no more than|more than|less than) )?-?\d+) minutes? ago( or more| or less)?$/.exec(text);
+  if (match) return numberLeaf("f.mins_since_sim_swap", match[3] + (match[4] ?? ""));
 
   if (/^(?:it's |it is |this is )?a transfer to a payee (?:they have|the customer has|this customer has) never paid before$/.test(text)
     || /^the payee is new$/.test(text)) return leaf("counterparty.is_new", "eq", true);
@@ -187,7 +189,7 @@ export function compileRule(text) {
   const start = clean.slice(0, outcome.index).trim();
   const end = clean.slice(outcome.index + outcome[0].length, stop.index).trim();
   let spoken;
-  if (start.startsWith("if ") && !end) spoken = start.slice(3).replace(/(?:,\s*)?\s+then$/, "");
+  if (/^(?:if|when) /.test(start) && !end) spoken = start.replace(/^(?:if|when) /, "").replace(/(?:[,.;]\s*)?\s+then$/, "");
   else if (!start && /^(?:[,.;]\s*)?(?:when|if) /.test(end)) spoken = end.replace(/^(?:[,.;]\s*)?(?:when|if) /, "");
   else throw new Error("Unrecognized condition placement");
   const when = condition(spoken, quoted);

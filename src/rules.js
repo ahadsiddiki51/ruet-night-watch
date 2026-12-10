@@ -1,5 +1,5 @@
-import { readFact } from "./facts.js";
 import { addAbortListener } from "node:events";
+import { readFact } from "./facts.js";
 
 const severity = { APPROVE: 0, HOLD: 1, DECLINE: 2 };
 const normalize = (value) => value.normalize("NFC").toLowerCase();
@@ -16,9 +16,11 @@ export function compare(fact, op, value) {
     case "lte": return typeof fact === "number" && Number.isInteger(value) && fact <= value;
     case "in": return Array.isArray(value) && value.includes(fact);
     case "not_in": return Array.isArray(value) && !value.includes(fact);
-    case "contains_any":
-      return typeof fact === "string" && Array.isArray(value)
-        && value.some((word) => typeof word === "string" && normalize(fact).includes(normalize(word)));
+    case "contains_any": {
+      if (typeof fact !== "string" || !Array.isArray(value) || !value.every((word) => typeof word === "string")) return false;
+      const haystack = normalize(fact);
+      return value.some((word) => haystack.includes(normalize(word)));
+    }
     default: return false;
   }
 }

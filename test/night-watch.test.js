@@ -180,21 +180,24 @@ test("an in-flight compilation waits within its session while another night proc
 });
 
 test("a failed compilation consumes its sequence and preserves the previous rules", async () => {
-  const decide = createDecider((text) => {
-    if (text === "unsupported") throw new Error("unsupported");
-    return fakeAst("HOLD", "event.amount", "gte", 40);
-  });
+  const decide = createDecider(compileRule);
   const badStart = start("bad-start", { rules: oneRule("unsupported") });
   const failure = { status: 422, body: { error: "COMPILATION_FAILED" } };
   assert.deepEqual(await decide(badStart), failure);
   assert.deepEqual(await decide(badStart), failure);
   assert.equal((await decide(transfer("bad-start", 2))).body.decision, "APPROVE");
 
-  await decide(start("bad-update", { rules: oneRule("hold") }));
+  const hold = "Hold it for the analysts as mule activity if the amount of this payment is 40 Taka or more. Keep checking the rest.";
+  assert.deepEqual(await decide(start("bad-update", { rules: oneRule(hold) })), { status: 200, body: ACK });
   const badUpdate = event("bad-update", 2, "RULES_UPDATE", { rules: oneRule("unsupported") });
   assert.deepEqual(await decide(badUpdate), failure);
   assert.deepEqual(await decide(badUpdate), failure);
-  assert.equal((await decide(transfer("bad-update", 3))).body.decision, "HOLD");
+  const actual = await decide(transfer("bad-update", 3));
+  assert.equal(actual.status, 200);
+  assert.equal(actual.body.decision, "HOLD");
+  assert.deepEqual(actual.body.reason_codes, ["MULE_ACTIVITY"]);
+  assert.deepEqual(actual.body.matched_rules, ["risk"]);
+  assert.equal(actual.body.balance_after, 60);
 });
 
 test("analyst release, sticky fraud knowledge, and hourly capacity", async () => {
@@ -244,6 +247,7 @@ test("comparison operators preserve missing, strict types, substring normalizati
   assert.equal(compare(1, "not_in", [true, "1"]), true);
   assert.equal(compare("", "is_missing", null), false);
   assert.equal(compare("Café", "contains_any", ["CAFE\u0301"]), true);
+  assert.equal(compare("Café", "contains_any", ["", 1]), false);
   assert.equal(compare(3_000_000_005, "gte", 3_000_000_000), true);
 });
 
